@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Kalsada Print Co.</title>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    body { margin: 0; padding: 10px; background-color: #f7f5f0; display: flex; flex-direction: column; align-items: center; min-height: 100vh; }
+    
+    .header-title { font-size: 24px; font-weight: 900; letter-spacing: 1px; margin: 15px 0; text-transform: uppercase; color: #000; }
+    
+    /* Camera Container */
+    .camera-box { width: 100%; max-width: 400px; height: 300px; background-color: #000; border-radius: 24px; border: 4px solid #000; overflow: hidden; position: relative; margin-bottom: 15px; box-shadow: 5px 5px 0px #000; }
+    video { width: 100%; height: 100%; object-fit: cover; }
+    video.flipped { transform: scaleX(-1); }
+    
+    /* Filters */
+    video.filter-soft { filter: contrast(0.92) saturate(1.15) brightness(1.05) blur(0.2px); }
+    video.filter-brighten { filter: brightness(1.22) contrast(0.94) saturate(1.02); }
+    video.filter-bw { filter: grayscale(1) contrast(1.4) brightness(0.95); }
+    video.filter-vintage { filter: sepia(0.4) contrast(0.94) saturate(1.1) hue-rotate(-8deg); }
+    
+    .countdown-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font-size: 90px; font-weight: 900; color: #ff2a6d; text-shadow: 3px 3px 0px #000; pointer-events: none; }
+    .flash-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: #fff; opacity: 0; pointer-events: none; transition: opacity 0.05s ease; }
+    .flash-overlay.active { opacity: 1; }
+    
+    /* Dashboard Panel */
+    .controls-panel { width: 100%; max-width: 400px; background: #fff; border: 3px solid #000; border-radius: 20px; padding: 15px; box-shadow: 4px 4px 0px #000; margin-bottom: 15px; }
+    .section-title { font-size: 11px; font-weight: 800; text-transform: uppercase; margin: 10px 0 5px 0; color: #666; display: flex; align-items: center; gap: 5px; }
+    
+    /* Layout Selector Grid */
+    .grid-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+    .grid-card { background: #fff; border: 2px solid #000; border-radius: 12px; padding: 8px; text-align: center; font-size: 11px; font-weight: 700; cursor: pointer; }
+    .grid-card.active { background: #ffe600; }
+    
+    /* Filter Matrix Selection */
+    .filter-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
+    .filter-item { background: #eee; border: 2px solid #000; border-radius: 8px; padding: 6px 2px; text-align: center; font-size: 10px; font-weight: 700; cursor: pointer; }
+    .filter-item.active { background: #ff2a6d; color: #fff; }
+    
+    /* Bottom Actions Row */
+    .action-row { display: grid; grid-template-columns: 1.2fr 0.8fr 1fr; gap: 10px; width: 100%; max-width: 400px; margin-top: 5px; }
+    .btn { border: 3px solid #000; padding: 12px; border-radius: 15px; font-weight: 800; font-size: 13px; cursor: pointer; text-transform: uppercase; box-shadow: 3px 3px 0px #000; text-align: center; }
+    .btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0px #000; }
+    .btn-snap { background: #ffe600; }
+    .btn-retake { background: #fff; }
+    .btn-print { background: #000; color: #fff; box-shadow: 3px 3px 0px #555; }
+
+    /* Hidden Utilities */
+    #canvas { display: none; }
+  </style>
+</head>
+<body>
+
+  <div class="header-title">Kalsada Print Co.</div>
+
+  <!-- Camera Screen Frame Area -->
+  <div class="camera-box">
+    <video id="video" autoplay playsinline webkit-playsinline class="flipped"></video>
+    <div id="countdown" class="countdown-overlay"></div>
+    <div id="flash" class="flash-overlay"></div>
+  </div>
+
+  <!-- Controls Integration Hub -->
+  <div class="controls-panel">
+    <div class="section-title">Choose Grid Layout</div>
+    <div class="grid-row">
+      <div class="grid-card active" data-shots="4">4 Strip</div>
+      <div class="grid-card" data-shots="3">3 Strip</div>
+      <div class="grid-card" data-shots="2">2 Strip</div>
+    </div>
+
+    <div class="section-title">Select Filter</div>
+    <div class="filter-row">
+      <div class="filter-item active" data-filter="none">Normal</div>
+      <div class="filter-item" data-filter="soft">Soft</div>
+      <div class="filter-item" data-filter="brighten">Bright</div>
+      <div class="filter-item" data-filter="bw">B&W</div>
+      <div class="filter-item" data-filter="vintage">Vintage</div>
+    </div>
+  </div>
+
+  <!-- Action Trigger Controls -->
+  <div class="action-row">
+    <div id="snap" class="btn btn-snap">Start Capture</div>
+    <div id="retake" class="btn btn-retake">Reset</div>
+    <div id="print" class="btn btn-print">Print Strip</div>
+  </div>
+
+  <canvas id="canvas"></canvas>
+
+  <script>
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const snap = document.getElementById('snap');
+    const countdown = document.getElementById('countdown');
+    const flash = document.getElementById('flash');
+    
+    let targetShotCount = 4;
+    let activeFilterKey = "none";
+    let sessionBase64Images = [];
+
+    // Hardware Camera Initialization for secured iOS environments
+    navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: "user" } })
+      .then(stream => {
+        video.srcObject = stream;
+        video.play();
+      })
+      .catch(err => alert("Camera error: " + err));
+
+    // Layout Selector Event Listeners
+    document.querySelectorAll('.grid-card').forEach(card => {
+      card.onclick = () => {
+        document.querySelectorAll('.grid-card').forEach(c => c.classList.remove('active'));
+        card.classList.add('active');
+        targetShotCount = parseInt(card.getAttribute('data-shots'));
+        snap.textContent = "Start " + targetShotCount + "-Shot";
+      };
+    });
+
+    // Filter Selector Event Listeners
+    document.querySelectorAll('.filter-item').forEach(item => {
+      item.onclick = () => {
+        document.querySelectorAll('.filter-item').forEach(i => i.classList.remove('active'));
+        item.classList.add('active');
+        activeFilterKey = item.getAttribute('data-filter');
+        video.className = 'flipped';
+        if(activeFilterKey !== 'none') video.classList.add("filter-" + activeFilterKey);
+      };
+    });
+
+    const sleepDelay = ms => new Promise(res => setTimeout(res, ms));
+
+    // Capture Workflow Logic
+    snap.onclick = async () => {
+      snap.disabled = true;
+      sessionBase64Images = [];
+      
+      for (let round = 0; round < targetShotCount; round++) {
+        let clockValue = 3; 
+        while (clockValue > 0) {
+          countdown.textContent = clockValue;
+          await sleepDelay(1000); 
+          clockValue--;
+        }
+        countdown.textContent = "";
+        
+        // Trigger Flash UI Action
+        flash.classList.add('active');
+        executeSnapshotFrame();
+        await sleepDelay(50);
+        flash.classList.remove('active');
+        await sleepDelay(800); 
+      }
+      
+      countdown.textContent = "Done!";
+      await sleepDelay(1000);
+      countdown.textContent = "";
+      snap.disabled = false;
+      alert("Photos saved! Ready to print.");
+    };
+
+    function executeSnapshotFrame() {
+      canvas.width = video.videoWidth || 640;
+      canvas.height = video.videoHeight || 480;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      
+      if(activeFilterKey === 'soft') ctx.filter = 'contrast(0.92) saturate(1.15) brightness(1.05)';
+      if(activeFilterKey === 'brighten') ctx.filter = 'brightness(1.22) contrast(0.94)';
+      if(activeFilterKey === 'bw') ctx.filter = 'grayscale(1) contrast(1.4)';
+      if(activeFilterKey === 'vintage') ctx.filter = 'sepia(0.4) contrast(0.94) saturate(1.1)';
+      
+      ctx.translate(canvas.width, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      
+      sessionBase64Images.push(canvas.toDataURL('image/jpeg', 0.9));
+    }
+
+    document.getElementById('retake').onclick = () => {
+      sessionBase64Images = [];
+      alert("Session cleared and reset.");
+    };
+
+    document.getElementById('print').onclick = () => {
+      if(sessionBase64Images.length === 0) {
+        alert("Please take photos first.");
+        return;
+      }
+      location.href = "epsoniprint://";
+    };
+
+    // Auto Offline PWA Service Worker Cache Registry
+    if ('serviceWorker' in navigator) {
+      const swCode = `
+        const CACHE_NAME = 'kalsada-cache-v2';
+        const assets = ['./', './index.html'];
+        self.addEventListener('install', e => {
+          e.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(assets)));
+        });
+        self.addEventListener('fetch', e => {
+          e.respondWith(caches.match(e.request).then(res => res || fetch(e.request)));
+        });
+      `;
+      const blob = new Blob([swCode], { type: 'application/javascript' });
+      navigator.serviceWorker.register(URL.createObjectURL(blob))
+        .then(() => console.log("Offline Mode Active"))
+        .catch(err => console.error(err));
+    }
+  </script>
+</body>
+</html>
